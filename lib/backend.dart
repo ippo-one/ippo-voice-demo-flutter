@@ -12,10 +12,12 @@ import 'config.dart';
 /// Voice calls (ippo_agents, production mode): the backend calls `POST /api/agents/{id}/connect` with the
 /// ippo_ key and hands back a room token good for this one call.
 final agents = IppoAgents.tokenProvider((agentId, options) async {
+  // Forward the call's dynamic variables + assistantOverride (resume, language) to the backend, which passes
+  // them on to the connect. Sending '{}' here would silently drop them, so resume/language would never apply.
   final r = await http.post(
     Uri.parse('$backendUrl/live/connect'),
     headers: {'content-type': 'application/json'},
-    body: '{}',
+    body: jsonEncode(options?.toJson() ?? const <String, dynamic>{}),
   );
   final j = (jsonDecode(r.body) as Map).cast<String, dynamic>();
   if (r.statusCode != 200) throw Exception(j['error'] ?? 'Could not reach Ippo (${r.statusCode})');
