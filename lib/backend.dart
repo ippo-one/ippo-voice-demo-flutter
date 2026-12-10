@@ -5,49 +5,15 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:ippo_agents/ippo_agents.dart';
 import 'package:ippo_loanpilot/ippo_loanpilot.dart';
 
 import 'config.dart';
 
-/// Voice calls: connect directly to agent.ippo.one (demo `/live/connect` proxy bypassed).
-/// Returns callId, livekitUrl, token, roomName for LiveKit join.
-final agents = IppoAgents.tokenProvider((id, options) async {
-  // Demo backend path (kept for reference):
-  // final r = await NetLog.send(
-  //   http.Request('POST', Uri.parse('$backendUrl/live/connect'))
-  //     ..headers['content-type'] = 'application/json'
-  //     ..body = '{}',
-  // );
-  final body = jsonEncode({
-    'dynamicVariables': {'first_name': 'Mohan', 'scenario': 'aa'},
-    'metadata': {'source': 'ippo-voice-demo'},
-    ...?options?.toJson(),
-  });
-  final r = await NetLog.send(
-    http.Request('POST', Uri.parse('$agentsBaseUrl/api/agents/$id/connect'))
-      ..headers.addAll({
-        'authorization': 'Bearer $agentsApiKey',
-        'content-type': 'application/json',
-      })
-      ..body = body,
-  );
-  final j = (jsonDecode(r.body) as Map).cast<String, dynamic>();
-  if (r.statusCode != 200) {
-    throw Exception(j['error'] ?? j['message'] ?? 'Could not reach Ippo (${r.statusCode})');
-  }
-  // Map room → roomName if the API returns `room` instead of `roomName`.
-  return ConnectResult.fromJson({
-    ...j,
-    'roomName': j['roomName'] ?? j['room'] ?? '',
-  });
-});
+const _loanPilotKey = 'lp_live_NOBiZABCSVfdky9M5zwxIlMPFKXB0HoJhgginWBxX0Q';
 
-/// LoanPilot (ippo_loanpilot), pointed at the backend's /v1 proxy: it adds the lp_live_ key, allows only the
-/// calls this app needs, and sets the applicant (name, mobile) itself. The SDK wants a token; a real app
-/// would pass the borrower's session token here.
+/// LoanPilot (ippo_loanpilot) on app.ippo.one with the LoanPilot key.
 final loanpilot = LoanPilot(
-  apiKey: 'app-session',
+  apiKey: _loanPilotKey,
   httpClient: LoggingHttpClient(),
 );
 

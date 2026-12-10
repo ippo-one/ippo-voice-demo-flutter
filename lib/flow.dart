@@ -11,6 +11,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'backend.dart';
 import 'config.dart';
 
+const _agentId = 'ape55mqTLAejdGOkdNYiX';
+const _agentsApiKey = 'ippo_0e002c996e0ca56b45f5a0141b346a1f9aad3a3a35938f6e';
+
 enum Screen { entry, chat, lender, loans }
 
 enum LiveStatus { idle, connecting, on, error }
@@ -41,7 +44,8 @@ class UserBit {
 
 /// One turn in the chat: the user's words, Ippo's words, and/or a card Ippo showed.
 class Turn {
-  Turn({this.user, this.said, this.saying = false, this.step, this.amount, this.data}) : key = _seq++;
+  Turn({this.user, this.said, this.saying = false, this.step, this.amount, this.data})
+      : key = _seq++;
   static int _seq = 0;
 
   final int key;
@@ -136,8 +140,33 @@ class IppoFlow extends ChangeNotifier {
       if (!(await Permission.microphone.request()).isGranted) {
         throw Exception('Ippo needs the microphone. Allow it in Settings and try again.');
       }
-      Trace.log('calling Ippo', {'agent': agentId});
-      final call = await agents.startVoiceCall(agentId: agentId);
+      const name = 'Mohan';
+      const language = 'ta';
+      Trace.log('calling Ippo', {'agent': _agentId});
+      final call = await IppoAgents(
+        apiKey: _agentsApiKey,
+      ).startVoiceCall(
+        agentId: _agentId,
+        options: const ConnectOptions(
+          dynamicVariables: {
+            'first_name': name,
+            'scenario': 'aa',
+            'language': language,
+            'pan_verified': true,
+            'loan_amount': '200000',
+          },
+          assistantOverride: {
+            // 'welcomeMessage': "வணக்கம், எவ்வளவு கடன் தேவை?",
+            // 'welcomeMessage': "வணக்கம்",
+            'sttLanguage': 'ta',
+            'ttsVoice': "simran",
+            // 'welcomeMessage': "how much loan do you want",
+            // 'sttLanguage': stt,
+            // 'ttsVoice': _ttsVoice(stt),
+          },
+          metadata: {'source': 'ippo-voice-demo'},
+        ),
+      );
       _call = call;
       Trace.log('in room', {'callId': call.callId});
       call
@@ -207,7 +236,9 @@ class IppoFlow extends ChangeNotifier {
     });
   }
 
-  static final _asksForPan = RegExp(r'\b(typ|enter)\w*[^.?!]*\bPAN\b|\bPAN\b[^.?!]*\b(typ|enter)\w*', caseSensitive: false);
+  static final _asksForPan = RegExp(
+      r'\b(typ|enter)\w*[^.?!]*\bPAN\b|\bPAN\b[^.?!]*\b(typ|enter)\w*',
+      caseSensitive: false);
 
   String? get _lastStep {
     for (var i = turns.length - 1; i >= 0; i--) {
@@ -366,12 +397,14 @@ class IppoFlow extends ChangeNotifier {
   /// check_pan: the real PAN + credit check on LoanPilot (customer, then Experian, Equifax if Experian fails).
   Future<String> _checkPan(Map<String, dynamic> args) async {
     final pan = '${args['pan'] ?? ''}'.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-    Trace.log('tool call', {'name': 'check_pan', 'pan': pan.length >= 5 ? '${pan.substring(0, 5)}•••••' : pan});
+    Trace.log('tool call',
+        {'name': 'check_pan', 'pan': pan.length >= 5 ? '${pan.substring(0, 5)}•••••' : pan});
     if (!RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(pan)) {
       return '"$pan" is not a valid PAN (5 letters, 4 digits, 1 letter). Ask them to type it again in the PAN card.';
     }
     _step('checkCredit');
-    const next = 'Then ask how they want to share 6 months of bank statements, and call show_step("bankChoice").';
+    const next =
+        'Then ask how they want to share 6 months of bank statements, and call show_step("bankChoice").';
     try {
       // the backend replaces name and mobile with the applicant's own
       final customer = await loanpilot.customers.create(pan: pan, name: '-', mobile: '-');
@@ -408,7 +441,8 @@ class IppoFlow extends ChangeNotifier {
               },
         'creditError': check == null ? creditError : null,
       };
-      Trace.log('PAN check result', {'customer': customer.ref, 'score': check?.score, 'bureau': bureau});
+      Trace.log(
+          'PAN check result', {'customer': customer.ref, 'score': check?.score, 'bureau': bureau});
       _step('credit', data: data);
       final c = data['credit'] as Map<String, dynamic>?;
       return c != null
@@ -455,7 +489,9 @@ class IppoFlow extends ChangeNotifier {
       AaConsent c;
       try {
         // a forced refresh only every 5th check (it is rate-limited; the server's own poll advances it too)
-        c = n % 5 == 0 ? await loanpilot.aa.refresh(id).catchError((Object _) => loanpilot.aa.get(id)) : await loanpilot.aa.get(id);
+        c = n % 5 == 0
+            ? await loanpilot.aa.refresh(id).catchError((Object _) => loanpilot.aa.get(id))
+            : await loanpilot.aa.get(id);
       } on LoanPilotException {
         continue;
       }
@@ -464,7 +500,8 @@ class IppoFlow extends ChangeNotifier {
       if (c.status != last) Trace.log('AA status ${c.status}', c.raw['error']);
       // only "fetching" is worth saying; a bare "completed" made Ippo invent an offer, so the analysis result follows
       if (c.status != last && c.status == 'fetching') {
-        send('[system] Account Aggregator: they approved and the bank is sending the statement. Say so briefly. There is no result yet.');
+        send(
+            '[system] Account Aggregator: they approved and the bank is sending the statement. Say so briefly. There is no result yet.');
       }
       last = c.status;
       if (c.isReady && !analysing) {
@@ -487,7 +524,8 @@ class IppoFlow extends ChangeNotifier {
         return _followAnalysis(a, (_) {});
       }
       if (const {'failed', 'rejected', 'cancelled'}.contains(c.status)) {
-        return send('[system] The Account Aggregator request ${c.status}: ${c.raw['error'] ?? 'no reason given'}. '
+        return send(
+            '[system] The Account Aggregator request ${c.status}: ${c.raw['error'] ?? 'no reason given'}. '
             'Tell them plainly and offer the PDF upload (show_step("statement")).');
       }
       if (DateTime.now().difference(t0) > const Duration(minutes: 15)) {
@@ -499,10 +537,13 @@ class IppoFlow extends ChangeNotifier {
   // ---- the statement ---------------------------------------------------------
 
   /// A statement PDF from the card: upload it to LoanPilot, follow the analysis, and tell Ippo the real result.
-  Future<void> uploadStatement(List<int> bytes, String name, String? password, void Function(String) onStatus) async {
-    _addUser(UserBit.file(name, 'Uploaded · ${(bytes.length / 1024).round().clamp(1, 1 << 30)} KB'));
+  Future<void> uploadStatement(
+      List<int> bytes, String name, String? password, void Function(String) onStatus) async {
+    _addUser(
+        UserBit.file(name, 'Uploaded · ${(bytes.length / 1024).round().clamp(1, 1 << 30)} KB'));
     notifyListeners();
-    send("[tap] I uploaded my bank statement $name. Say you are analysing it; the result comes in a moment.");
+    send(
+        "[tap] I uploaded my bank statement $name. Say you are analysing it; the result comes in a moment.");
     onStatus('Uploading…');
     Analysis a;
     try {
@@ -514,7 +555,8 @@ class IppoFlow extends ChangeNotifier {
       ));
     } on LoanPilotException catch (e) {
       onStatus('Upload failed: ${e.message}');
-      return send('[system] LoanPilot could not take the statement: ${e.message}. Tell them plainly and ask them to try another PDF.');
+      return send(
+          '[system] LoanPilot could not take the statement: ${e.message}. Tell them plainly and ask them to try another PDF.');
     }
     Trace.log('statement analysis started', {'id': a.id, 'ref': a.ref});
     if (_customer != null) {
@@ -545,7 +587,8 @@ class IppoFlow extends ChangeNotifier {
         _step('realOffer', data: s);
         final o = s['offer'] as Map<String, dynamic>?;
         final ok = o != null && (o['amount'] as num) > 0;
-        return send('[system] LoanPilot analysed the statement (${s['ref']}${s['bank'] != null ? ', ${s['bank']}' : ''}'
+        return send(
+            '[system] LoanPilot analysed the statement (${s['ref']}${s['bank'] != null ? ', ${s['bank']}' : ''}'
             '${s['from'] != null ? ', ${s['from']} to ${s['to']}' : ''}). Decision: ${s['decision'] ?? 'none'}. '
             '${ok ? 'Offer: ${inr(o['amount'] as num)} at ${inr(o['emi'] as num?)} a month for ${o['tenure']} months, '
                 '${(((o['rate'] as num?) ?? 0) * 1000).round() / 10}% a year${o['needsReview'] == true ? ", subject to an officer's review" : ''}.' : 'No loan can be offered now${o?['reason'] != null ? ': ${o!['reason']}' : ''}.'}'
@@ -553,11 +596,13 @@ class IppoFlow extends ChangeNotifier {
       }
       if (now.isFailed) {
         onStatus('Analysis failed: ${now.error ?? 'unknown'}');
-        return send('[system] LoanPilot could not analyse the statement: ${now.error ?? 'unknown error'}. Tell them plainly and ask for another PDF.');
+        return send(
+            '[system] LoanPilot could not analyse the statement: ${now.error ?? 'unknown error'}. Tell them plainly and ask for another PDF.');
       }
       if (DateTime.now().difference(t0) > const Duration(minutes: 6)) {
         onStatus('Still analysing — taking long');
-        return send('[system] The analysis is taking longer than usual. Tell them it is still running.');
+        return send(
+            '[system] The analysis is taking longer than usual. Tell them it is still running.');
       }
     }
   }
