@@ -58,6 +58,35 @@ Options (`--dart-define`):
 
 Every call event is logged by the backend in `logs/live.log`, tagged `[app]`, next to its `[sdk]` and `[lp-proxy]` requests.
 
+## Resume a returning user, and language
+
+Both are set **per call** through the SDK (`ConnectOptions` on `startVoiceCall`, wired in `lib/flow.dart`), and are
+driven here by `--dart-define` so you can try them without editing code. All empty by default.
+
+**Resume (skip steps the user already finished):** your app holds what the borrower did before — the platform keeps no
+per-user step history — so you pass those facts and Ippo honours them instead of asking twice.
+
+```bash
+flutter run --dart-define=FIRST_NAME=Mohan --dart-define=PAN_VERIFIED=true --dart-define=LOAN_AMOUNT=200000
+# PAN_VERIFIED=true → Ippo skips the PAN step · LOAN_AMOUNT → it confirms the amount, doesn't re-ask
+# BANK_CHOICE=aa|upload → it goes straight to that way of sharing statements
+```
+
+**Language (greet and listen/speak in the user's language):**
+
+```bash
+flutter run --dart-define=WELCOME="வணக்கம், எவ்வளவு கடன் தேவை?" --dart-define=STT_LANGUAGE=ta --dart-define=TTS_VOICE=simran
+```
+
+| Name | What |
+|---|---|
+| `FIRST_NAME`, `PAN_VERIFIED`, `LOAN_AMOUNT`, `BANK_CHOICE` | Resume: facts your app already knows (dynamic variables) |
+| `WELCOME`, `STT_LANGUAGE`, `TTS_VOICE` | Language: greeting, listen language (or `auto`), voice |
+
+> **Values only:** the app's client tools (`show_step`, `check_pan`, `start_aa`) return **facts/status only** — the
+> agent's prompt (in [`ippo-voice-demo`](https://github.com/ippo-one/ippo-voice-demo), `agent/ippo.mjs`) owns the flow
+> and decides the next step. Keeping the flow out of the tool results is the pattern to copy.
+
 ## Real data
 
 This is production: the PAN check pulls a real credit report (billable, reused for about 30 days) for the backend's `TEST_NAME` / `TEST_MOBILE`, Account Aggregator sends a real SMS to `TEST_MOBILE`, and the statement is really analysed.

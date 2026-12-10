@@ -60,9 +60,6 @@ class Turn {
 /// Cards Ippo can show with show_step (the agent's STEPS), plus the app's own real ones.
 const askSteps = {'heard', 'pan', 'bankChoice', 'statement', 'applyNote', 'lenderBack', 'applied'};
 
-/// Steps that carry on by themselves: a running check, or the note before the lender's page opens.
-const goesOn = {'checkCredit', 'applyNote'};
-
 String inr(num? n) {
   if (n == null) return 'unknown';
   final s = n.round().toString();
@@ -136,8 +133,31 @@ class IppoFlow extends ChangeNotifier {
       if (!(await Permission.microphone.request()).isGranted) {
         throw Exception('Ippo needs the microphone. Allow it in Settings and try again.');
       }
-      Trace.log('calling Ippo', {'agent': agentId});
-      final call = await agents.startVoiceCall(agentId: agentId);
+      // #1 Resume: pass what the borrower already finished so Ippo skips those steps (facts from YOUR app).
+      // #2 Language: set the greeting + listen/speak language for this call. Both optional — see config.dart.
+      final resume = <String, dynamic>{
+        if (firstName.isNotEmpty) 'first_name': firstName,
+        if (panVerified) 'pan_verified': 'true',
+        if (loanAmount.isNotEmpty) 'loan_amount': loanAmount,
+        if (bankChoice.isNotEmpty) 'bank_choice': bankChoice,
+      };
+      final language = <String, dynamic>{
+        if (welcomeMessage.isNotEmpty) 'welcomeMessage': welcomeMessage,
+        if (sttLanguage.isNotEmpty) 'sttLanguage': sttLanguage,
+        if (ttsVoice.isNotEmpty) 'ttsVoice': ttsVoice,
+      };
+      final options = resume.isEmpty && language.isEmpty
+          ? null
+          : ConnectOptions(
+              dynamicVariables: resume.isEmpty ? null : resume,
+              assistantOverride: language.isEmpty ? null : language,
+            );
+      Trace.log('calling Ippo', {
+        'agent': agentId,
+        if (resume.isNotEmpty) 'resume': resume.keys.toList(),
+        if (language.isNotEmpty) 'language': sttLanguage.isEmpty ? 'set' : sttLanguage,
+      });
+      final call = await agents.startVoiceCall(agentId: agentId, options: options);
       _call = call;
       Trace.log('in room', {'callId': call.callId});
       call
@@ -355,12 +375,9 @@ class IppoFlow extends ChangeNotifier {
       _amount = amount;
     }
     _step(step, amount: amount);
-    // The bot runs the LLM again on this result, so the result says what to do next: after a check, go on to
-    // its result; after a question card, wait, or Ippo answers its own question and skips ahead.
-    final shown = 'Card "$step" is on the screen${amount != null ? ' (₹$amount)' : ''}.';
-    return goesOn.contains(step)
-        ? '$shown The check is done: now say its result and show the next card.'
-        : "$shown Now wait for the user's answer. Do not speak again and do not call show_step until they reply.";
+    // Values only: report the UI status; the agent's prompt owns the pacing (wait after a question card, carry
+    // on after a running check). Keeping flow out of the tool result lets a real app return pure status.
+    return 'Card "$step" is on the screen${amount != null ? ' (₹$amount)' : ''}.';
   }
 
   /// check_pan: the real PAN + credit check on LoanPilot (customer, then Experian, Equifax if Experian fails).
@@ -368,10 +385,9 @@ class IppoFlow extends ChangeNotifier {
     final pan = '${args['pan'] ?? ''}'.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
     Trace.log('tool call', {'name': 'check_pan', 'pan': pan.length >= 5 ? '${pan.substring(0, 5)}•••••' : pan});
     if (!RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(pan)) {
-      return '"$pan" is not a valid PAN (5 letters, 4 digits, 1 letter). Ask them to type it again in the PAN card.';
+      return '"$pan" is not a valid PAN (needs 5 letters, 4 digits, 1 letter).';
     }
     _step('checkCredit');
-    const next = 'Then ask how they want to share 6 months of bank statements, and call show_step("bankChoice").';
     try {
       // the backend replaces name and mobile with the applicant's own
       final customer = await loanpilot.customers.create(pan: pan, name: '-', mobile: '-');
@@ -411,16 +427,15 @@ class IppoFlow extends ChangeNotifier {
       Trace.log('PAN check result', {'customer': customer.ref, 'score': check?.score, 'bureau': bureau});
       _step('credit', data: data);
       final c = data['credit'] as Map<String, dynamic>?;
+      // Values only: return the facts/status; the agent's prompt decides what to ask next.
       return c != null
           ? 'PAN verified for ${customer.name} (${customer.ref}). ${bureau == 'equifax' ? 'Equifax' : 'Experian'} credit score '
               '${c['score'] ?? 'not available'}, ${c['activeLoans'] ?? 0} active loans, ${inr(c['outstanding'] as num?)} outstanding, '
-              '${inr(c['overdue'] as num?)} overdue. The credit card is on screen. In one or two short sentences tell them their score '
-              'and what it means. $next'
-          : 'PAN verified for ${customer.name} (${customer.ref}), but the credit report could not be pulled: $creditError. '
-              'Say so in one sentence. $next';
+              '${inr(c['overdue'] as num?)} overdue.'
+          : 'PAN verified for ${customer.name} (${customer.ref}), but the credit report could not be pulled: $creditError.';
     } on LoanPilotException catch (e) {
       _step('credit', data: {'error': e.message});
-      return 'The PAN check failed on LoanPilot: ${e.message}. Tell them plainly in one sentence and offer to try again.';
+      return 'The PAN check failed on LoanPilot: ${e.message}.';
     }
   }
 
@@ -434,13 +449,10 @@ class IppoFlow extends ChangeNotifier {
       _step('aa', data: {'consent': c.raw});
       unawaited(_followAa(c.id));
       return 'A real ${c.provider == 'finpass' ? 'Finpass' : 'SAAFE'} consent link was sent by SMS to the number ending '
-          '${(c.mobile ?? '').length >= 4 ? c.mobile!.substring(c.mobile!.length - 4) : '?'}. The card shows it with a live status. '
-          'Tell them to open the SMS link (or tap Open link on the card), pick their bank and approve. '
-          'Then wait: a "[system]" message brings the result.';
+          '${(c.mobile ?? '').length >= 4 ? c.mobile!.substring(c.mobile!.length - 4) : '?'}. The card shows a live status.';
     } on LoanPilotException catch (e) {
       _step('aa', data: {'error': e.message});
-      return 'Sending the Account Aggregator link failed: ${e.message}. Say so in one sentence and offer the PDF upload '
-          'instead (show_step("statement")).';
+      return 'Sending the Account Aggregator link failed: ${e.message}.';
     }
   }
 
@@ -464,7 +476,7 @@ class IppoFlow extends ChangeNotifier {
       if (c.status != last) Trace.log('AA status ${c.status}', c.raw['error']);
       // only "fetching" is worth saying; a bare "completed" made Ippo invent an offer, so the analysis result follows
       if (c.status != last && c.status == 'fetching') {
-        send('[system] Account Aggregator: they approved and the bank is sending the statement. Say so briefly. There is no result yet.');
+        send('[system] Account Aggregator: approved; the bank is sending the statement. No result yet.');
       }
       last = c.status;
       if (c.isReady && !analysing) {
@@ -487,8 +499,7 @@ class IppoFlow extends ChangeNotifier {
         return _followAnalysis(a, (_) {});
       }
       if (const {'failed', 'rejected', 'cancelled'}.contains(c.status)) {
-        return send('[system] The Account Aggregator request ${c.status}: ${c.raw['error'] ?? 'no reason given'}. '
-            'Tell them plainly and offer the PDF upload (show_step("statement")).');
+        return send('[system] The Account Aggregator request ${c.status}: ${c.raw['error'] ?? 'no reason given'}.');
       }
       if (DateTime.now().difference(t0) > const Duration(minutes: 15)) {
         return send('[system] The Account Aggregator approval is still pending after 15 minutes.');
@@ -514,7 +525,7 @@ class IppoFlow extends ChangeNotifier {
       ));
     } on LoanPilotException catch (e) {
       onStatus('Upload failed: ${e.message}');
-      return send('[system] LoanPilot could not take the statement: ${e.message}. Tell them plainly and ask them to try another PDF.');
+      return send('[system] LoanPilot could not take the statement: ${e.message}.');
     }
     Trace.log('statement analysis started', {'id': a.id, 'ref': a.ref});
     if (_customer != null) {
@@ -548,16 +559,15 @@ class IppoFlow extends ChangeNotifier {
         return send('[system] LoanPilot analysed the statement (${s['ref']}${s['bank'] != null ? ', ${s['bank']}' : ''}'
             '${s['from'] != null ? ', ${s['from']} to ${s['to']}' : ''}). Decision: ${s['decision'] ?? 'none'}. '
             '${ok ? 'Offer: ${inr(o['amount'] as num)} at ${inr(o['emi'] as num?)} a month for ${o['tenure']} months, '
-                '${(((o['rate'] as num?) ?? 0) * 1000).round() / 10}% a year${o['needsReview'] == true ? ", subject to an officer's review" : ''}.' : 'No loan can be offered now${o?['reason'] != null ? ': ${o!['reason']}' : ''}.'}'
-            ' The offer card is on screen. Tell them the result in two short sentences and ask if they want to apply.');
+                '${(((o['rate'] as num?) ?? 0) * 1000).round() / 10}% a year${o['needsReview'] == true ? ", subject to an officer's review" : ''}.' : 'No loan can be offered now${o?['reason'] != null ? ': ${o!['reason']}' : ''}.'}');
       }
       if (now.isFailed) {
         onStatus('Analysis failed: ${now.error ?? 'unknown'}');
-        return send('[system] LoanPilot could not analyse the statement: ${now.error ?? 'unknown error'}. Tell them plainly and ask for another PDF.');
+        return send('[system] LoanPilot could not analyse the statement: ${now.error ?? 'unknown error'}.');
       }
       if (DateTime.now().difference(t0) > const Duration(minutes: 6)) {
         onStatus('Still analysing — taking long');
-        return send('[system] The analysis is taking longer than usual. Tell them it is still running.');
+        return send('[system] The analysis is still running (taking longer than usual).');
       }
     }
   }

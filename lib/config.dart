@@ -14,3 +14,20 @@ const agentId = String.fromEnvironment('IPPO_AGENT_ID', defaultValue: '1k0oQZbeb
 /// voice comes back through the computer's mic and is heard as the applicant; a phone's echo cancellation doesn't
 /// need it. `flutter run --dart-define=HALF_DUPLEX=true`
 const halfDuplex = bool.fromEnvironment('HALF_DUPLEX');
+
+// ── Resume a returning user (optional — the SDK's dynamic variables) ────────────────────────────────
+// YOUR app owns "what this borrower already finished"; the platform keeps no per-user step history. Pass the
+// facts you already have and Ippo honours them (see the agent prompt), so it never asks twice. All empty by
+// default, so a fresh call asks everything. The agent reads these as {{first_name}}, {{pan_verified}}, etc.
+// Try: flutter run --dart-define=FIRST_NAME=Mohan --dart-define=PAN_VERIFIED=true --dart-define=LOAN_AMOUNT=200000
+const firstName = String.fromEnvironment('FIRST_NAME');
+const panVerified = bool.fromEnvironment('PAN_VERIFIED'); // PAN already verified earlier → skip the PAN step
+const loanAmount = String.fromEnvironment('LOAN_AMOUNT'); // a rupee number, e.g. 200000 → confirm, don't re-ask
+const bankChoice = String.fromEnvironment('BANK_CHOICE'); // 'aa' | 'upload' → go straight to that way of sharing
+
+// ── Language: greet and speak in the user's language (optional — the SDK's assistantOverride) ────────
+// Set per call. Empty = the agent's default (English). ttsVoice is needed for a non-English greeting.
+// Try: --dart-define=WELCOME="வணக்கம், எவ்வளவு கடன் தேவை?" --dart-define=STT_LANGUAGE=ta --dart-define=TTS_VOICE=simran
+const welcomeMessage = String.fromEnvironment('WELCOME'); // the greeting text, any language
+const sttLanguage = String.fromEnvironment('STT_LANGUAGE'); // en, hi, ta, te, kn, ml, bn, … or 'auto'
+const ttsVoice = String.fromEnvironment('TTS_VOICE'); // e.g. simran, kavya, priya (see the SDK README)
