@@ -75,13 +75,18 @@ flutter run --dart-define=FIRST_NAME=Mohan --dart-define=PAN_VERIFIED=true --dar
 **Language (greet and listen/speak in the user's language):**
 
 ```bash
-flutter run --dart-define=WELCOME="வணக்கம், எவ்வளவு கடன் தேவை?" --dart-define=STT_LANGUAGE=ta --dart-define=TTS_VOICE=simran
+flutter run --dart-define=WELCOME="வணக்கம், எவ்வளவு கடன் தேவை?" --dart-define=STT_LANGUAGE=multi --dart-define=TTS_VOICE=simran_en_customer
 ```
+
+> **Voice id must match the agent's TTS model.** This demo agent uses **`bulbul:v4-flash`**, whose voice ids are
+> `<name>_<lang>_<style>`: `simran_en_customer`, `kavya_hi_conversational`, `shubh_enhi_ads`, `ishita_hi_devotional`.
+> The short ids (`simran`, `kavya`, `priya`, …) are **`bulbul:v3` only** and silently fail on a v4-flash agent.
+> `STT_LANGUAGE=multi` follows the caller's language (Saaras auto-detects); pin a code like `ta` only to force one.
 
 | Name | What |
 |---|---|
-| `FIRST_NAME`, `PAN_VERIFIED`, `LOAN_AMOUNT`, `BANK_CHOICE` | Resume: facts your app already knows (dynamic variables) |
-| `WELCOME`, `STT_LANGUAGE`, `TTS_VOICE` | Language: greeting, listen language (or `auto`), voice |
+| `FIRST_NAME`, `PAN_VERIFIED`, `LOAN_AMOUNT`, `BANK_CHOICE` | Resume: facts your app already knows (dynamic variables, sent as strings) |
+| `WELCOME`, `STT_LANGUAGE`, `TTS_VOICE` | Language: greeting, listen language (or `multi`), voice (must match the agent's TTS model) |
 
 > **Values only:** the app's client tools (`show_step`, `check_pan`, `start_aa`) return **facts/status only** — the
 > agent's prompt (in [`ippo-voice-demo`](https://github.com/ippo-one/ippo-voice-demo), `agent/ippo.mjs`) owns the flow

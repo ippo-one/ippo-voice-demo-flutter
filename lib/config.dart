@@ -26,8 +26,11 @@ const loanAmount = String.fromEnvironment('LOAN_AMOUNT'); // a rupee number, e.g
 const bankChoice = String.fromEnvironment('BANK_CHOICE'); // 'aa' | 'upload' → go straight to that way of sharing
 
 // ── Language: greet and speak in the user's language (optional — the SDK's assistantOverride) ────────
-// Set per call. Empty = the agent's default (English). ttsVoice is needed for a non-English greeting.
-// Try: --dart-define=WELCOME="வணக்கம், எவ்வளவு கடன் தேவை?" --dart-define=STT_LANGUAGE=ta --dart-define=TTS_VOICE=simran
+// Set per call. Empty = the agent's default. ttsVoice is needed for a non-English greeting.
+// Try: --dart-define=WELCOME="வணக்கம், எவ்வளவு கடன் தேவை?" --dart-define=STT_LANGUAGE=multi --dart-define=TTS_VOICE=simran_en_customer
 const welcomeMessage = String.fromEnvironment('WELCOME'); // the greeting text, any language
-const sttLanguage = String.fromEnvironment('STT_LANGUAGE'); // en, hi, ta, te, kn, ml, bn, … or 'auto'
-const ttsVoice = String.fromEnvironment('TTS_VOICE'); // e.g. simran, kavya, priya (see the SDK README)
+const sttLanguage = String.fromEnvironment('STT_LANGUAGE'); // en, hi, ta, te, kn, ml, bn, … or 'multi' to follow the user
+// IMPORTANT: the voice id must belong to the agent's TTS model. This demo agent uses bulbul:v4-flash, whose ids are
+// <name>_<lang>_<style>: simran_en_customer, kavya_hi_conversational, shubh_enhi_ads, ishita_hi_devotional.
+// The short ids (simran, kavya, priya, …) are bulbul:v3 only and will NOT work on a v4-flash agent.
+const ttsVoice = String.fromEnvironment('TTS_VOICE'); // e.g. simran_en_customer (bulbul:v4-flash)
